@@ -37,11 +37,8 @@ export const parseRequest = (requestString) => {
   }
 
   const method = parts[0];
-  let url = parts[1];
+  const url = parts[1];
   const httpVersion = parts[2] ? parts[2].replace('HTTP/', '') : '1.1';
-
-  // Check if URL is absolute (contains protocol or starts with //)
-  const isAbsoluteUrl = /^https?:\/\//.test(url) || url.startsWith('//');
 
   const headers = {};
 
