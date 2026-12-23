@@ -1,4 +1,5 @@
 // Shared utility functions
+import { appendHeader } from './append-header.mjs';
 
 /**
  * Detect the type of input data
@@ -14,7 +15,7 @@ export const detectType = (input) => {
     const trimmed = input.trim();
     if (trimmed.startsWith('HTTP/')) return 'response';
     // Match any word (method) followed by space and a path or absolute URL
-    if (trimmed.match(/^[A-Z]+\s+(\/|https?:\/\/)/)) return 'request';
+    if (trimmed.match(/^[A-Z][A-Z0-9_-]*\s+(\/|https?:\/\/|\*(\s|$))/)) return 'request';
     if (trimmed.startsWith('curl')) return 'curl';
     if (/^(?:(?:const|let|var)\s+[\w$]+\s*=\s*)?(?:await\s+)?fetch\s*\(/.test(trimmed)) return 'fetch';
     if (trimmed.startsWith('{')) {
@@ -56,12 +57,7 @@ export const normalizeHeaders = (headers) => {
   if (Array.isArray(headers)) {
     // HAR format: [{ name, value }]
     return headers.reduce((acc, { name, value }) => {
-      const key = name.toLowerCase();
-      if (acc[key]) {
-        acc[key] = Array.isArray(acc[key]) ? [...acc[key], value] : [acc[key], value];
-      } else {
-        acc[key] = value;
-      }
+      appendHeader(acc, name.toLowerCase(), value);
       return acc;
     }, {});
   }

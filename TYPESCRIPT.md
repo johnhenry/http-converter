@@ -72,8 +72,9 @@ Each module has typed exports:
 import * as string from '@johnhenry/http-converter/string';
 import * as har from '@johnhenry/http-converter/har';
 import * as curl from '@johnhenry/http-converter/curl';
-import * as fetch from '@johnhenry/http-converter/fetch';
+import * as fetchConv from '@johnhenry/http-converter/fetch';
+import type { HttpRequest } from '@johnhenry/http-converter';
 
 // All methods are fully typed
-const parsed: HttpRequest = string.parseRequest('GET / HTTP/1.1\\r\\n\\r\\n');
+const parsed: HttpRequest = string.parseRequest('GET / HTTP/1.1\r\n\r\n');
 ```

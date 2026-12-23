@@ -1,5 +1,6 @@
 // cURL command conversion
 import { normalizeHeaders } from '../core/utils.mjs';
+import { appendHeader } from '../core/append-header.mjs';
 
 /**
  * Convert HTTP request to cURL command
@@ -8,7 +9,7 @@ import { normalizeHeaders } from '../core/utils.mjs';
  * @returns {Promise<string>} cURL command
  * @example
  * await fromRequest({ method: 'POST', url: 'https://api.com', headers: {}, body: '{}' })
- * // Returns: curl -X POST 'https://api.com' -H 'content-type: application/json' -d '{}'
+ * // Returns: curl -X POST 'https://api.com' -H 'content-type: application/json' --data-raw '{}'
  */
 export const fromRequest = async (request, options = {}) => {
   // Handle native Request object
@@ -54,9 +55,12 @@ const fromRequestSync = (request, options = {}) => {
     parts.push('-v');
   }
   
-  // Method (skip for GET)
-  if (method !== 'GET') {
-    parts.push('-X ' + method);
+  // Method. GET is implied only without a body (--data-raw would make it POST),
+  // and -X HEAD would leave curl waiting for a body, so use -I for HEAD.
+  if (String(method).toUpperCase() === 'HEAD' && !body) {
+    parts.push('-I');
+  } else if (method !== 'GET' || body) {
+    parts.push('-X ' + quoteArg(method));
   }
 
   // URL - ensure it's quoted
@@ -72,19 +76,10 @@ const fromRequestSync = (request, options = {}) => {
     }
   }
 
-  // Body handling
+  // Body handling. --data-raw sends the text as is; the other data flags read
+  // a local file when the value starts with "@".
   if (body) {
-    const contentType = normalizedHeaders['content-type'] || '';
-
-    if (contentType.includes('application/json')) {
-      parts.push('--data-raw ' + quoteArg(body));
-    } else if (contentType.includes('application/x-www-form-urlencoded')) {
-      parts.push('--data ' + quoteArg(body));
-    } else if (contentType.includes('multipart/form-data')) {
-      parts.push('--data-binary ' + quoteArg(body));
-    } else {
-      parts.push('--data ' + quoteArg(body));
-    }
+    parts.push('--data-raw ' + quoteArg(body));
   }
 
   // Additional options
@@ -150,14 +145,36 @@ export const toRequest = (curlCommand) => {
     return value;
   };
 
+  let explicitMethod = null;
+  let headOnly = false;
+  let dataAsQuery = false;
+  let hasForm = false;
+  let isJson = false;
+  const data = []; // body pieces, each including its separator
+  const addData = (value) => data.push(data.length ? `&${value}` : value);
+
   let i = 0;
   while (i < args.length) {
     const arg = args[i];
 
+    // Split bundled short flags and attached values: -sSLo, -XPOST, -H"a: b"
+    if (/^-[^-]./s.test(arg)) {
+      const split = [];
+      for (let j = 1; j < arg.length; j++) {
+        split.push('-' + arg[j]);
+        if (SHORT_FLAGS_WITH_VALUE.includes(arg[j])) {
+          if (j + 1 < arg.length) split.push(arg.slice(j + 1));
+          break;
+        }
+      }
+      args.splice(i, 1, ...split);
+      continue;
+    }
+
     switch (arg) {
       case '-X':
       case '--request':
-        request.method = requireValue(++i, arg);
+        explicitMethod = requireValue(++i, arg);
         break;
 
       case '-H':
@@ -167,47 +184,48 @@ export const toRequest = (curlCommand) => {
         if (colonIndex > -1) {
           const name = header.substring(0, colonIndex).trim();
           const value = header.substring(colonIndex + 1).trim();
-          const key = name.toLowerCase();
-
-          if (request.headers[key]) {
-            request.headers[key] = Array.isArray(request.headers[key])
-              ? [...request.headers[key], value]
-              : [request.headers[key], value];
-          } else {
-            request.headers[key] = value;
-          }
+          appendHeader(request.headers, name.toLowerCase(), value);
         }
         break;
       }
 
       case '-d':
       case '--data':
+      case '--data-ascii':
       case '--data-raw':
       case '--data-binary':
-        request.body = requireValue(++i, arg);
-        // Set method to POST if not explicitly set and using data
-        if (request.method === 'GET') {
-          request.method = 'POST';
-        }
+        addData(requireValue(++i, arg));
+        break;
+
+      case '--json':
+        // Repeated --json values are concatenated with no separator
+        data.push(requireValue(++i, arg));
+        isJson = true;
         break;
 
       case '--data-urlencode': {
-        const data = requireValue(++i, arg);
+        const value = requireValue(++i, arg);
         // Handle name=value format
-        const eqIndex = data.indexOf('=');
-        if (eqIndex > -1) {
-          const name = data.substring(0, eqIndex);
-          const value = data.substring(eqIndex + 1);
-          const encoded = `${encodeURIComponent(name)}=${encodeURIComponent(value)}`;
-          request.body = request.body ? `${request.body}&${encoded}` : encoded;
-        } else {
-          request.body = encodeURIComponent(data);
-        }
-        if (request.method === 'GET') {
-          request.method = 'POST';
-        }
+        const eqIndex = value.indexOf('=');
+        addData(eqIndex > -1
+          ? `${encodeURIComponent(value.substring(0, eqIndex))}=${encodeURIComponent(value.substring(eqIndex + 1))}`
+          : encodeURIComponent(value));
         break;
       }
+
+      case '-G':
+      case '--get':
+        dataAsQuery = true;
+        break;
+
+      case '-I':
+      case '--head':
+        headOnly = true;
+        break;
+
+      case '--url':
+        request.url = requireValue(++i, arg);
+        break;
 
       case '-F':
       case '--form':
@@ -215,9 +233,7 @@ export const toRequest = (curlCommand) => {
         // For now, just note it in headers
         requireValue(++i, arg); // Validate presence; value itself isn't used yet
         request.headers['content-type'] = 'multipart/form-data';
-        if (request.method === 'GET') {
-          request.method = 'POST';
-        }
+        hasForm = true;
         break;
 
       case '-u':
@@ -256,21 +272,29 @@ export const toRequest = (curlCommand) => {
         // These are flags, no value to consume
         break;
 
-      case '--max-time':
-      case '--connect-timeout':
-      case '-m':
-        requireValue(++i, arg); // Skip the timeout value (validated, unused)
-        break;
-
       default:
-        // If it doesn't start with -, it's likely the URL
-        if (!arg.startsWith('-') && !request.url) {
+        if (IGNORED_FLAGS_WITH_VALUE.has(arg)) {
+          requireValue(++i, arg); // Has no equivalent in an HTTP request
+        } else if (!arg.startsWith('-') && !request.url) {
+          // If it doesn't start with -, it's likely the URL
           request.url = arg;
         }
         break;
     }
 
     i++;
+  }
+
+  const hasBody = data.length > 0 || hasForm;
+  request.method = explicitMethod
+    ?? (headOnly ? 'HEAD' : hasBody && !dataAsQuery ? 'POST' : 'GET');
+  if (data.length > 0 && !dataAsQuery) {
+    request.body = data.join('');
+  }
+  if (isJson) {
+    // --json implies these unless -H gave them
+    request.headers['content-type'] ||= 'application/json';
+    request.headers.accept ||= 'application/json';
   }
 
   if (!request.url) {
@@ -282,14 +306,49 @@ export const toRequest = (curlCommand) => {
     request.url = 'https://' + request.url;
   }
 
+  // -G sends the data in the query string instead of the body
+  if (dataAsQuery && data.length > 0) {
+    const [base, ...fragment] = request.url.split('#');
+    const separator = base.includes('?') ? '&' : '?';
+    request.url = [base + separator + data.join(''), ...fragment].join('#');
+  }
+
   return request;
+};
+
+// Short flags that take a value, for splitting bundles such as -sSLo
+const SHORT_FLAGS_WITH_VALUE = 'XHdFuAebmowxcDEKTrCyYzQPU';
+
+// Flags whose value has to be consumed so that it is not read as the URL
+const IGNORED_FLAGS_WITH_VALUE = new Set([
+  '-m', '--max-time', '--connect-timeout', '-o', '--output', '-w', '--write-out',
+  '-x', '--proxy', '-U', '--proxy-user', '-c', '--cookie-jar', '-D', '--dump-header',
+  '-E', '--cert', '--key', '--cacert', '--capath', '-K', '--config', '-T', '--upload-file',
+  '-r', '--range', '-C', '--continue-at', '-y', '--speed-time', '-Y', '--speed-limit',
+  '-z', '--time-cond', '-Q', '--quote', '-P', '--ftp-port', '--limit-rate', '--retry',
+  '--retry-delay', '--retry-max-time', '--resolve', '--connect-to', '--max-redirs'
+]);
+
+const ANSI_C_SIMPLE = {
+  a: '\x07', b: '\b', e: '\x1b', E: '\x1b', f: '\f', n: '\n', r: '\r', t: '\t',
+  v: '\v', '\\': '\\', "'": "'", '"': '"', '?': '?'
+};
+
+const ANSI_C_ESCAPE = /\\(?:([abeEfnrtv\\'"?])|([0-7]{1,3})|x([0-9a-fA-F]{1,2})|u([0-9a-fA-F]{1,4})|U([0-9a-fA-F]{1,8})|c([^'])|[\s\S])/y;
+
+// Length of a backslash-newline pair starting at `i`, or 0 if there is none
+const lineContinuationLength = (command, i) => {
+  if (command[i] !== '\\') return 0;
+  if (command[i + 1] === '\n') return 2;
+  return command[i + 1] === '\r' && command[i + 2] === '\n' ? 3 : 0;
 };
 
 /**
  * Parse cURL command into arguments, following POSIX-shell-like quoting
  * rules: single quotes are fully literal, double quotes allow \\, \", \$
- * and \` escapes, and a backslash outside quotes escapes the next
- * character. Adjacent quoted/unquoted runs (e.g. `-H"foo"` or the common
+ * and \` escapes, $'...' takes ANSI-C escapes, a backslash outside quotes
+ * escapes the next character, and a backslash before a newline (outside
+ * quotes or inside double quotes) continues the line. Adjacent quoted/unquoted runs (e.g. `-H"foo"` or the common
  * `'it'\''s'` escaped-apostrophe pattern) are concatenated into one
  * argument, matching real shell word-splitting.
  * @param {string} command - cURL command string
@@ -342,7 +401,10 @@ const parseCurlCommand = (command) => {
           i++;
           break;
         }
-        if (command[i] === '\\' && i + 1 < len && '"\\$`'.includes(command[i + 1])) {
+        const continuation = lineContinuationLength(command, i);
+        if (continuation) {
+          i += continuation;
+        } else if (command[i] === '\\' && i + 1 < len && '"\\$`'.includes(command[i + 1])) {
           current += command[i + 1];
           i += 2;
         } else {
@@ -353,6 +415,38 @@ const parseCurlCommand = (command) => {
       if (!closed) {
         throw new Error(`Invalid cURL command: unterminated double-quoted string starting at index ${start}`);
       }
+      continue;
+    }
+
+    if (ch === '$' && command[i + 1] === "'") {
+      hasCurrent = true;
+      const start = i;
+      i += 2;
+      while (i < len && command[i] !== "'") {
+        if (command[i] === '\\' && i + 1 < len) {
+          ANSI_C_ESCAPE.lastIndex = i;
+          const [match, simple, octal, hex, u4, u8, control] = ANSI_C_ESCAPE.exec(command);
+          const code = octal ? parseInt(octal, 8) : parseInt(hex ?? u4 ?? u8, 16);
+          if (simple) current += ANSI_C_SIMPLE[simple];
+          else if (control) current += String.fromCharCode(control.charCodeAt(0) & 0x1f);
+          else if (code <= 0x10ffff) current += String.fromCodePoint(code);
+          else current += match; // unknown escape: kept as written
+          i += match.length;
+        } else {
+          current += command[i];
+          i++;
+        }
+      }
+      if (i >= len) {
+        throw new Error(`Invalid cURL command: unterminated $'...' string starting at index ${start}`);
+      }
+      i++; // consume closing quote
+      continue;
+    }
+
+    const continuation = lineContinuationLength(command, i);
+    if (continuation) {
+      i += continuation;
       continue;
     }
 
