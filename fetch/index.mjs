@@ -110,10 +110,11 @@ export const toRequest = (url, options = {}) => {
  */
 export const fromResponse = (response, body = null) => {
   const finalBody = body || response.body;
+  const status = response.statusCode ?? response.status;
   
   return {
-    ok: response.statusCode >= 200 && response.statusCode < 300,
-    status: response.statusCode,
+    ok: status >= 200 && status < 300,
+    status,
     statusText: response.statusText,
     headers: new Headers(normalizeHeaders(response.headers)),
     url: '', // Not available from HTTP response
@@ -259,7 +260,10 @@ const buildCode = (url, fetchOptions, options = {}) => {
  */
 export const createMockResponse = (httpResponse) => {
   const headers = new Headers(normalizeHeaders(httpResponse.headers));
-  const body = httpResponse.body || '';
+  // The Response constructor rejects any body, even '', for these statuses
+  const body = [204, 205, 304].includes(Number(httpResponse.statusCode))
+    ? null
+    : httpResponse.body || '';
   
   // Create a mock Response
   return new Response(body, {

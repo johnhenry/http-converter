@@ -1,5 +1,6 @@
 // HTTP string parsing and stringifying
 import { normalizeHeaders, getByteSize, formatHeaders, getStatusPhrase } from '../core/utils.mjs';
+import { appendHeader } from '../core/append-header.mjs';
 
 /**
  * Parse HTTP string (auto-detect request or response)
@@ -14,7 +15,7 @@ export const parse = (httpString) => {
     return parseResponse(httpString);
   }
   // Match any word followed by a space and path-like string
-  if (trimmed.match(/^[A-Z]+\s+(\/|https?:\/\/)/)) {
+  if (trimmed.match(/^[A-Z][A-Z0-9_-]*\s+(\/|https?:\/\/|\*(\s|$))/)) {
     return parseRequest(httpString);
   }
   throw new Error('Cannot detect HTTP message type');
@@ -50,13 +51,7 @@ export const parseRequest = (requestString) => {
       const key = name.toLowerCase();
 
       // Handle multiple headers with same name
-      if (headers[key]) {
-        headers[key] = Array.isArray(headers[key])
-          ? [...headers[key], value]
-          : [headers[key], value];
-      } else {
-        headers[key] = value;
-      }
+      appendHeader(headers, key, value);
     }
   }
 
@@ -82,7 +77,7 @@ export const parseRequest = (requestString) => {
 export const parseResponse = (responseString) => {
   const { headLines, body } = splitHeadAndBody(responseString);
   const statusLine = headLines[0].trim();
-  const match = statusLine.match(/^HTTP\/(\d\.\d)\s+(\d+)\s*(.*)?$/);
+  const match = statusLine.match(/^HTTP\/(\d(?:\.\d)?)\s+(\d+)\s*(.*)?$/);
 
   if (!match) {
     throw new Error('Invalid HTTP response status line');
@@ -98,13 +93,7 @@ export const parseResponse = (responseString) => {
       const value = headLines[i].substring(colonIndex + 1).trim();
       const key = name.toLowerCase();
 
-      if (headers[key]) {
-        headers[key] = Array.isArray(headers[key])
-          ? [...headers[key], value]
-          : [headers[key], value];
-      } else {
-        headers[key] = value;
-      }
+      appendHeader(headers, key, value);
     }
   }
 

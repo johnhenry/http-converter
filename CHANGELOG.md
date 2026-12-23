@@ -11,6 +11,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Development only:** ESLint upgraded from 8 to 10 with a flat config (`eslint.config.js`), so `npm run lint` checks the `.mjs` sources instead of failing with "No files matching the pattern". Removed an unused variable and catch binding it reported. No behaviour change (#16).
 
+### Fixed
+
+- **`curl.fromRequest` wrote unsafe commands**: the body is now always sent with `--data-raw` (the other data flags read a local file when the value starts with `@`), and the method is shell-quoted.
+- **`curl.fromRequest` changed the meaning of some requests**: `HEAD` without a body is written as `-I`, and a `GET` with a body keeps `-X GET`.
+- **`curl.toRequest` mis-read common commands**: backslash line continuations (including this library's own `pretty` output), `$'...'` strings, bundled and attached short flags (`-XPOST`, `-sSLo file`), `-I`, `-G`, `--json`, `--url`, repeated `-d` (now joined with `&`), and the values of `-o`, `-w`, `-x`/`--proxy` and similar flags. An explicit `-X` now wins whatever the flag order.
+- **`har.fromResponse` with a native `Response`** stored the body stream instead of its text, and kept only the last `set-cookie` header.
+- **`har.fromResponse` marked ordinary text such as `true` as base64**, so `toResponse` corrupted it. It no longer sets `content.encoding`.
+- **`har.fromResponse` without a request** returned `timings` without the required `send`, `wait` and `receive`.
+- **`har.fromRequest` and `allFormats` threw `URIError`** on a form body with a bare `%`, and left `+` undecoded in `postData.params`.
+- **`fetch.createMockResponse` threw** for status 204, 205 and 304; **`fetch.fromResponse`** ignored `status`.
+- **`getStatusPhrase`** was typed on the package root but not exported.
+- **`string.parse` / `detectType`** rejected `*` targets and hyphenated methods; `parseResponse` rejected `HTTP/2` status lines.
+- **Parsing many repeated headers took quadratic time** (#13).
+
 ## 0.1.0 — Viaframe import fixes (2026-10-20)
 
 ### Added

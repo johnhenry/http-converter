@@ -1,5 +1,6 @@
 // HAR (HTTP Archive) format conversion
 import { normalizeHeaders, parseQueryString, getByteSize, getStatusPhrase } from '../core/utils.mjs';
+import { appendHeader } from '../core/append-header.mjs';
 
 /**
  * Convert HTTP request to HAR entry
@@ -104,7 +105,8 @@ const fromRequestSync = (request, options = {}) => {
 
 /**
  * Convert HTTP response to HAR entry (or update existing entry)
- * @param {Object} response - HTTP response object
+ * @param {Object|Response} response - HTTP response object or native Response.
+ *   A native Response is cloned, so its body stays readable by the caller.
  * @param {Object} request - HTTP request object (optional)
  * @param {Object} options - Additional options
  * @returns {Promise<Object>} HAR entry
@@ -126,8 +128,12 @@ export const fromResponse = async (response, request = null, options = {}) => {
       bodySize: 0
     },
     cache: {},
-    timings: options.timings || {}
+    timings: { send: 0, wait: 0, receive: 0, ...options.timings }
   };
+
+  if (response instanceof Response) {
+    response = await readNativeResponse(response);
+  }
   
   const headers = normalizeHeaders(response.headers);
   
@@ -148,8 +154,7 @@ export const fromResponse = async (response, request = null, options = {}) => {
       size: response.body ? getByteSize(response.body) : 0,
       compression: 0,
       mimeType: headers['content-type'] || 'application/octet-stream',
-      text: response.body || '',
-      encoding: detectEncoding(response.body)
+      text: response.body || ''
     },
     redirectURL: headers.location || '',
     headersSize: -1,
@@ -157,6 +162,28 @@ export const fromResponse = async (response, request = null, options = {}) => {
   };
   
   return entry;
+};
+
+/**
+ * Turn a native Response into a plain response object.
+ * @param {Response} response - Native Response
+ * @returns {Promise<Object>} HTTP response object
+ */
+const readNativeResponse = async (response) => {
+  const headers = {};
+  response.headers.forEach((value, key) => {
+    headers[key] = value;
+  });
+  // Iterating Headers yields set-cookie once per value; keep all of them
+  const cookies = response.headers.getSetCookie();
+  if (cookies.length > 1) headers['set-cookie'] = cookies;
+
+  return {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+    body: response.body && !response.bodyUsed ? await response.clone().text() : null
+  };
 };
 
 /**
@@ -186,13 +213,7 @@ export const toRequest = (harEntry, options = {}) => {
     const lower = name.toLowerCase();
     if (!(lower in casing)) casing[lower] = name;
     const key = preserveHeaderCase ? casing[lower] : lower;
-    if (headers[key]) {
-      headers[key] = Array.isArray(headers[key])
-        ? [...headers[key], value]
-        : [headers[key], value];
-    } else {
-      headers[key] = value;
-    }
+    appendHeader(headers, key, value);
   });
 
   // Add cookies if present
@@ -233,13 +254,7 @@ export const toResponse = (harEntry) => {
   // Convert headers array to object (headers is optional per the HAR spec)
   (response.headers || []).forEach(({ name, value }) => {
     const key = name.toLowerCase();
-    if (headers[key]) {
-      headers[key] = Array.isArray(headers[key])
-        ? [...headers[key], value]
-        : [headers[key], value];
-    } else {
-      headers[key] = value;
-    }
+    appendHeader(headers, key, value);
   });
 
   // Add cookies if present
@@ -328,37 +343,11 @@ const parsePostData = (body, contentType) => {
   if (!body || !contentType) return [];
   
   if (contentType.includes('application/x-www-form-urlencoded')) {
-    const params = [];
-    const pairs = body.split('&');
-    pairs.forEach(pair => {
-      const eqIndex = pair.indexOf('=');
-      if (eqIndex > -1) {
-        params.push({
-          name: decodeURIComponent(pair.substring(0, eqIndex)),
-          value: decodeURIComponent(pair.substring(eqIndex + 1))
-        });
-      }
-    });
-    return params;
+    // The leading '&' stops a body that starts with '?' from losing it
+    return Array.from(new URLSearchParams(`&${body}`), ([name, value]) => ({ name, value }));
   }
   
   return [];
-};
-
-/**
- * Detect encoding of body content
- * @param {string} body - Response body
- * @returns {string} Detected encoding
- */
-const detectEncoding = (body) => {
-  if (!body) return undefined;
-  
-  // Simple base64 detection
-  if (/^[A-Za-z0-9+/]+=*$/.test(body) && body.length % 4 === 0) {
-    return 'base64';
-  }
-  
-  return undefined;
 };
 
 /**

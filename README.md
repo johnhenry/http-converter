@@ -10,7 +10,7 @@ Full documentation: [opensource.johnhenry.me/http-converter](https://opensource.
 > `http-converter` name is held by an unrelated, empty package from another
 > author, so this was never published under that name. Version restarts at
 > `0.0.0`: a new scope is a new era, not a reflection of this library's
-> actual maturity (103 tests, a real bug-fix history -- see CHANGELOG.md).
+> actual maturity (it has a real bug-fix history -- see CHANGELOG.md).
 
 A modern, browser-compatible HTTP format converter library. Transform between HTTP strings, HAR (HTTP Archive), cURL commands, and Fetch API calls.
 
@@ -60,7 +60,7 @@ Host: example.com
 // Convert to cURL (fromRequest is async)
 const curl = await http.curl.fromRequest(request);
 console.log(curl);
-// curl 'https://example.com/api' -H 'host: example.com'
+// curl /api -H 'host: example.com' --compressed
 
 // Convert to HAR (fromRequest is async)
 const harEntry = await http.har.fromRequest(request);
@@ -165,10 +165,11 @@ Convert between Fetch API parameters and HTTP objects:
 > only and never evaluates the text (see [Honest limitations](#honest-limitations)).
 
 ```javascript
-import * as fetch from '@johnhenry/http-converter/fetch';
+// Not named `fetch`, which would shadow the global fetch()
+import * as fetchConv from '@johnhenry/http-converter/fetch';
 
 // Convert to Fetch parameters (fromRequest is async)
-const { url, options } = await fetch.fromRequest({
+const { url, options } = await fetchConv.fromRequest({
   method: 'POST',
   url: '/api/users',
   headers: { 'content-type': 'application/json' },
@@ -179,10 +180,10 @@ const { url, options } = await fetch.fromRequest({
 const response = await fetch(url, options);
 
 // Convert Response to HTTP object
-const httpResponse = await fetch.toResponse(response, true);
+const httpResponse = await fetchConv.toResponse(response, true);
 
 // Generate fetch() code (toCode is async)
-const code = await fetch.toCode(request, { pretty: true, async: true });
+const code = await fetchConv.toCode(request, { pretty: true, async: true });
 ```
 
 ### Utility Functions
@@ -257,6 +258,7 @@ These are available both as the root package export (`import { parseQueryString 
 - `parseQueryString(url)` - Parse URL query parameters
 - `buildUrl(baseUrl, queryParams)` - Build URL with query parameters
 - `getByteSize(str)` - Calculate byte size of string
+- `getStatusPhrase(statusCode)` - Standard reason phrase, or `''` for unregistered codes
 - `formatHeaders(headers)` - Format headers object as an HTTP header block
 
 ### Body Module
@@ -338,7 +340,7 @@ Individual generators for each request component. Accept the same relevant optio
 
 | Export | Description |
 |--------|-------------|
-| `@johnhenry/http-converter` | Core: `detectType`, `normalizeHeaders`, `allFormats`, `parseQueryString`, `buildUrl`, `getByteSize`, `formatHeaders` |
+| `@johnhenry/http-converter` | Core: `detectType`, `normalizeHeaders`, `allFormats`, `parseQueryString`, `buildUrl`, `getByteSize`, `getStatusPhrase`, `formatHeaders` |
 | `@johnhenry/http-converter/string` | HTTP string parsing and stringification |
 | `@johnhenry/http-converter/har` | HAR format conversion |
 | `@johnhenry/http-converter/curl` | cURL command conversion |
@@ -370,13 +372,16 @@ Run them all with `npm run examples`, or one with `npm run example:01`.
 ## Honest limitations
 
 - **cURL parsing covers the common flag set, not curl's full option
-  surface.** `curl.toRequest()` recognizes method/header/data/form/auth/
-  user-agent/referer/cookie/location/verbose/silent/insecure/compressed and
-  timeout flags — the tokenizer itself is a correct, general-purpose
-  shell-quoting parser (it round-trips escaped apostrophes and embedded
-  quotes correctly), but an unrecognized flag is silently skipped rather
-  than rejected. A cURL command using a flag outside this list will parse
-  without error but drop that flag's effect.
+  surface.** `curl.toRequest()` reads method (`-X`, `-I`), header, data
+  (`-d`, `--data-ascii`, `--data-raw`, `--data-binary`, `--data-urlencode`,
+  `--json`, `-G`), auth, user-agent, referer, cookie and `--url` flags,
+  including bundled short flags (`-sSL`, `-XPOST`) and `$'...'` strings.
+  `-F` only sets the `content-type`; the form fields are not kept. An
+  `@file` value is never read: it stays in the body as written. Flags with no
+  HTTP equivalent (`-o`, `-w`, `--proxy`, timeouts and so on) are skipped,
+  and so is any unrecognized flag — a command using one parses without error
+  but drops that flag's effect, and an unrecognized flag's value may be
+  mistaken for the URL.
 - **The `fetch()` source parser accepts literals only.**
   `fetch.parse(sourceText)` reads the shape browsers emit for "Copy as
   fetch" (string/number/boolean/null literals, objects, arrays, comments,
@@ -401,7 +406,7 @@ Run them all with `npm run examples`, or one with `npm run example:01`.
 | Format conversion (HTTP string / HAR / cURL / fetch) | `@johnhenry/http-converter` (this package) | — |
 | Structured Field Values (RFC 8941 & RFC 9651) | [`@johnhenry/http-fields`](https://github.com/johnhenry/http-fields) | published — sibling HTTP-spec library from the same author; no runtime dependency between them |
 
-**[`@johnhenry/prism`](https://github.com/johnhenry/prism)**, a live HTTP
+**`@johnhenry/prism`** (private repository), a live HTTP
 request inspector/proxy, uses `allFormats`, `./curl`, `./har`, and `./body`
 to render every captured request/response in multiple formats in its
 dashboard.
