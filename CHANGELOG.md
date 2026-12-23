@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Changed
+
+- **Development only:** ESLint upgraded from 8 to 10 with a flat config (`eslint.config.js`), so `npm run lint` checks the `.mjs` sources instead of failing with "No files matching the pattern". Removed an unused variable and catch binding it reported. No behaviour change (#16).
+
 ### Fixed
 
 - **`curl.fromRequest` wrote unsafe commands**: the body is now always sent with `--data-raw` (the other data flags read a local file when the value starts with `@`), and the method is shell-quoted.

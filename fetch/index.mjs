@@ -165,7 +165,7 @@ export const toResponse = async (fetchResponse, includeBody = true) => {
   if (includeBody && !fetchResponse.bodyUsed) {
     try {
       response.body = await fetchResponse.text();
-    } catch (error) {
+    } catch {
       // Body might have been consumed or other error
       response.body = null;
     }
