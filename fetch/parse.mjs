@@ -158,7 +158,9 @@ const normHeaders = (h) => {
     if (typeof name !== 'string') continue;
     const key = name.toLowerCase();
     const v = String(value);
-    out[key] = key in out ? [].concat(out[key], v) : v;
+    if (!Object.hasOwn(out, key)) out[key] = v;
+    else if (Array.isArray(out[key])) out[key].push(v);
+    else out[key] = [out[key], v];
   }
   return out;
 };
