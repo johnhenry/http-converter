@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **`curl.fromRequest` wrote unsafe commands**: the body is now always sent with `--data-raw` (the other data flags read a local file when the value starts with `@`), and the method is shell-quoted.
+- **`curl.fromRequest` wrote unsafe commands**: the body is now always sent with `--data-raw` (the other data flags read a local file when the value starts with `@`), and the method is shell-quoted. A URL that starts with `-` was read as a curl option, such as `-K<file>`; it is now the value of `--url`. A header name that starts with `@`, which made curl read a file, throws. The same goes for a NUL character before the `-` or `@`, which sh and bash can drop. `maxTime` is shell-quoted. Control characters, tabs included, are written as `$'\011'` escapes: pasted into a terminal, some of them could end the quoted text, and what followed ran as a command. An empty method is written as `''`, so it no longer swallows the URL, and everything but plain characters is quoted (`=` and `^` have a meaning in zsh).
 - **`curl.fromRequest` changed the meaning of some requests**: `HEAD` without a body is written as `-I`, and a `GET` with a body keeps `-X GET`.
 - **`curl.toRequest` mis-read common commands**: backslash line continuations (including this library's own `pretty` output), `$'...'` strings, bundled and attached short flags (`-XPOST`, `-sSLo file`), `-I`, `-G`, `--json`, `--url`, repeated `-d` (now joined with `&`), and the values of `-o`, `-w`, `-x`/`--proxy` and similar flags. An explicit `-X` now wins whatever the flag order.
 - **`har.fromResponse` with a native `Response`** stored the body stream instead of its text, and kept only the last `set-cookie` header.
@@ -30,7 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `^0.1.x` doesn't reach `0.2.0`; change the range.
 - If you run the commands that `curl.fromRequest` writes, upgrade.
 - `curl.fromRequest` writes other text than before for the same request
-  (`--data-raw`, a quoted method, `-I`). Update tests that compare it.
+  (`--data-raw`, a quoted method, `-I`, more quotes). Update tests that compare it.
+- A command with a tab or another control character in a value needs bash, zsh
+  or ksh. In `dash` (`sh` on Debian and Ubuntu) it sends the wrong text.
 - `har.fromResponse` no longer sets `content.encoding`. If a body is base64,
   set it yourself.
 - `curl.toRequest`: several `-d` values are joined with `&`, and an explicit

@@ -63,12 +63,20 @@ const fromRequestSync = (request, options = {}) => {
     parts.push('-X ' + quoteArg(method));
   }
 
-  // URL - ensure it's quoted
-  parts.push(quoteArg(url));
+  // URL. One that starts with "-" would be read as an option, and -K, -o and
+  // others read or write local files; as the value of --url it is only a URL.
+  // A NUL in front counts too: sh and bash drop it when they read the command
+  // from a file or standard input.
+  parts.push((/^\0*-/.test(String(url)) ? '--url ' : '') + quoteArg(url));
 
   // Headers
   const normalizedHeaders = normalizeHeaders(headers);
   for (const [name, value] of Object.entries(normalizedHeaders)) {
+    // curl reads the headers from a file when the value of -H starts with "@",
+    // and has no way to send such a name (which HTTP does not allow either).
+    if (/^\0*@/.test(name)) {
+      throw new Error(`Cannot write a cURL command: invalid header name ${JSON.stringify(name)}`);
+    }
     if (Array.isArray(value)) {
       value.forEach(v => parts.push('-H ' + quoteArg(`${name}: ${v}`)));
     } else {
@@ -96,7 +104,7 @@ const fromRequestSync = (request, options = {}) => {
   }
 
   if (maxTime) {
-    parts.push('--max-time ' + String(maxTime));
+    parts.push('--max-time ' + quoteArg(maxTime));
   }
 
   if (proxy) {
@@ -480,12 +488,25 @@ const parseCurlCommand = (command) => {
  * @returns {string} Quoted argument
  */
 const quoteArg = (arg) => {
-  // If arg contains spaces, quotes, or special chars, quote it
-  if (/[\s"'`$\\!*?#&;<>()[\]{}|~]/.test(arg)) {
-    // Escape single quotes and wrap in single quotes
-    return "'" + arg.replace(/'/g, "'\\''") + "'";
+  const text = String(arg);
+  // Only text that no shell gives a meaning stays bare. An empty argument
+  // needs quotes too, or the next one takes its place.
+  if (/^[\w./:@%+,-]+$/.test(text)) {
+    return text;
   }
-  return arg;
+  // A terminal acts on control characters when the command is pasted: Ctrl-U
+  // clears the line, opening quote included, and a tab completes a file name
+  // and closes the quote. They are written as escapes, and so are quotes and
+  // backslashes then: a shell without $'...' (dash) sends the wrong text, but
+  // runs nothing. A line break does no harm inside quotes.
+  /* eslint-disable no-control-regex */
+  if (/[\x01-\x09\x0b\x0c\x0e-\x1f\x7f]/.test(text)) {
+    return "$'" + text.replace(/[\x01-\x09\x0b\x0c\x0e-\x1f\x7f'\\]/g,
+      (c) => '\\' + c.charCodeAt(0).toString(8).padStart(3, '0')) + "'";
+  }
+  /* eslint-enable no-control-regex */
+  // Escape single quotes and wrap in single quotes
+  return "'" + text.replace(/'/g, "'\\''") + "'";
 };
 
 /**
