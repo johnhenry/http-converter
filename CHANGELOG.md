@@ -5,7 +5,7 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## 0.2.0 — safer curl commands, HAR fixes (2026-12-26)
 
 ### Changed
 
@@ -24,6 +24,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **`getStatusPhrase`** was typed on the package root but not exported.
 - **`string.parse` / `detectType`** rejected `*` targets and hyphenated methods; `parseResponse` rejected `HTTP/2` status lines.
 - **Parsing many repeated headers took quadratic time** (#13).
+
+### Upgrading
+
+- `^0.1.x` doesn't reach `0.2.0`; change the range.
+- If you run the commands that `curl.fromRequest` writes, upgrade.
+- `curl.fromRequest` writes other text than before for the same request
+  (`--data-raw`, a quoted method, `-I`). Update tests that compare it.
+- `har.fromResponse` no longer sets `content.encoding`. If a body is base64,
+  set it yourself.
+- `curl.toRequest`: several `-d` values are joined with `&`, and an explicit
+  `-X` always wins.
 
 ## 0.1.0 — Viaframe import fixes (2026-10-20)
 
