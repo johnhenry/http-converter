@@ -63,6 +63,12 @@ const fromRequestSync = (request, options = {}) => {
     parts.push('-X ' + quoteArg(method));
   }
 
+  // curl reads {a,b} and [1-3] in a URL as a list and sends one request for
+  // each entry; -g (--globoff) turns that off.
+  if (/[{}[\]]/.test(String(url))) {
+    parts.push('-g');
+  }
+
   // URL. One that starts with "-" would be read as an option, and -K, -o and
   // others read or write local files; as the value of --url it is only a URL.
   // A NUL in front counts too: sh and bash drop it when they read the command
@@ -77,10 +83,10 @@ const fromRequestSync = (request, options = {}) => {
     if (/^\0*@/.test(name)) {
       throw new Error(`Cannot write a cURL command: invalid header name ${JSON.stringify(name)}`);
     }
-    if (Array.isArray(value)) {
-      value.forEach(v => parts.push('-H ' + quoteArg(`${name}: ${v}`)));
-    } else {
-      parts.push('-H ' + quoteArg(`${name}: ${value}`));
+    for (const v of Array.isArray(value) ? value : [value]) {
+      // curl reads "name:" with nothing but white space after it as "do not
+      // send this header"; "name;" sends it with an empty value.
+      parts.push('-H ' + quoteArg(/^[ \t-\r]*$/.test(String(v)) ? `${name};` : `${name}: ${v}`));
     }
   }
 
@@ -192,7 +198,11 @@ export const toRequest = (curlCommand) => {
         if (colonIndex > -1) {
           const name = header.substring(0, colonIndex).trim();
           const value = header.substring(colonIndex + 1).trim();
-          appendHeader(request.headers, name.toLowerCase(), value);
+          // "name:" sends no such header, not an empty one
+          if (value) appendHeader(request.headers, name.toLowerCase(), value);
+        } else if (/^[^;]+;$/.test(header)) {
+          // "name;" sends the header with an empty value
+          appendHeader(request.headers, header.slice(0, -1).trim().toLowerCase(), '');
         }
         break;
       }
@@ -277,6 +287,8 @@ export const toRequest = (curlCommand) => {
       case '-k':
       case '--insecure':
       case '--compressed':
+      case '-g':
+      case '--globoff':
         // These are flags, no value to consume
         break;
 
