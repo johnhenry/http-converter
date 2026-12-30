@@ -5,6 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## Unreleased
+
+### Fixed
+
+- **`curl.fromRequest`: a URL with `{}` or `[]` could send other requests than the one given**: curl expands `{a,b}` and `[1-3]`. The command now has `-g` for such a URL (#20).
+- **`curl.fromRequest`: a header with an empty value was not sent**: curl reads `-H 'x-a: '` as "leave this header out". It is now written as `-H 'x-a;'` (#20).
+- **`curl.toRequest` read those two header forms the wrong way round**: `-H 'x-a;'` was ignored, and `-H 'x-a:'` gave an empty header although curl sends none (#20).
+
 ## 0.2.0 — safer curl commands, HAR fixes (2026-12-30)
 
 ### Changed

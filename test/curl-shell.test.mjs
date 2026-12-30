@@ -110,7 +110,8 @@ for (const shell of shells) {
           { method: text, url: text, headers: { a: text }, body: text },
           { compressed: false, proxy: text }
         );
-        const expected = ['-X', text, ...(text.startsWith('-') ? ['--url'] : []), text, '-H', `a: ${text}`];
+        const expected = ['-X', text, ...(/[{}[\]]/.test(text) ? ['-g'] : []), ...(text.startsWith('-') ? ['--url'] : []), text];
+        expected.push('-H', text ? `a: ${text}` : 'a;');
         if (text) expected.push('--data-raw', text, '--proxy', text);
         assert.deepEqual(await argv(shell, command), expected, command);
       }
@@ -203,6 +204,27 @@ for (const shell of shells) {
       assert.equal(has('test', '-e', marker), false);
     });
 
+    test('brackets and braces in a URL send one request, to that URL', async () => {
+      for (const path of ['/{a,b}', '/[1-3]', '/a?x[]=1&y={z}', '/[', '/}', '/a{b']) {
+        assert.deepEqual((await send({ url: origin + path })).map((r) => r.url), [path]);
+      }
+      await run(shell, `curl -s '${origin}/{a,b}'`); // control: without -g curl sends two
+      assert.deepEqual(seen.splice(0).map((r) => r.url), ['/a', '/b']);
+    });
+
+    test('a header with an empty value is sent', async () => {
+      for (const value of ['', ' ', '  ']) {
+        const [request] = await send({
+          method: 'POST', url: `${origin}/a`, body: 'x',
+          headers: { 'x-a': value, accept: value, 'user-agent': value, 'content-type': value, 'x-b': 'c' },
+        });
+        const { 'x-a': a, accept, 'user-agent': agent, 'content-type': type, 'x-b': b } = request.headers;
+        assert.deepEqual([a, accept, agent, type, b, request.body], ['', '', '', '', 'c', 'x']);
+      }
+      const [{ headers }] = await send({ url: `${origin}/a`, headers: { 'x-a': ['', 'b', ''] } });
+      assert.equal(headers['x-a'], ', b, ');
+    });
+
     test('an ordinary request arrives', async () => {
       const [request] = await send({ method: 'PUT', url: `${origin}/a?b=c&d=%20`, headers: { 'x-a': "it's = $HOME" }, body: '{"a":"b\'c"}' });
       assert.deepEqual([request.method, request.url, request.headers['x-a'], request.body], ['PUT', '/a?b=c&d=%20', "it's = $HOME", '{"a":"b\'c"}']);
@@ -219,4 +241,20 @@ test('a control character is written as an escape, also in a header name, and re
 
 test('a header name that starts with "@" throws: curl would read the headers from a file', async () => {
   await assert.rejects(curl.fromRequest({ url: 'https://a.io', headers: { '@/etc/hosts': 'x' } }), /invalid header name "@\/etc\/hosts"/);
+});
+
+test('-g is written only for a URL with brackets or braces', async () => {
+  assert.equal(await curl.fromRequest({ url: 'https://a.io/{a,b}' }, { compressed: false }), "curl -g 'https://a.io/{a,b}'");
+  assert.equal(await curl.fromRequest({ url: 'https://a.io/a', headers: { a: '{b}' } }, { compressed: false }), "curl https://a.io/a -H 'a: {b}'");
+});
+
+test('a URL with brackets and an empty header are read back as they were', async () => {
+  const request = { method: 'GET', url: 'https://a.io/[1-3]', headers: { 'x-a': '', 'x-b': 'c' }, body: null };
+  const command = await curl.fromRequest(request);
+  assert.equal(command, "curl -g 'https://a.io/[1-3]' -H 'x-a;' -H 'x-b: c' --compressed");
+  assert.deepEqual(curl.toRequest(command), { ...request, httpVersion: '1.1' });
+});
+
+test('curl.toRequest reads "name:" as no header and "name;" as an empty one, as curl does', () => {
+  assert.deepEqual(curl.toRequest("curl a.io -H 'Accept:' -H 'X-A: ' -H 'X-B;' -H 'x-c; d'").headers, { 'x-b': '' });
 });

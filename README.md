@@ -376,6 +376,9 @@ Run them all with `npm run examples`, or one with `npm run example:01`.
   act on the character itself when you paste the command. `dash` (`sh` on
   Debian and Ubuntu) doesn't know `$'...'` and sends the wrong text. Run such
   a command with `bash -c`. NUL characters can't be passed to curl at all.
+- **`curl.toRequest()` does not expand URL lists.** curl sends one request for
+  each entry of `{a,b}` or `[1-3]` unless the command has `-g`; `toRequest()`
+  returns one request, with the URL as written.
 - **Paste a command made from someone else's request only in a UTF-8 locale.**
   In the `C` locale, bash 3.2 (macOS) reads letters such as `ü` as editing
   keys, which can end the quoted text, so what follows can run as a command.
