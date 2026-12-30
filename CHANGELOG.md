@@ -5,13 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## Unreleased
+## 0.2.1 — URLs with brackets, headers without a value (2026-12-30)
+
+**`curl.toRequest` now reads `-H 'x:'` as no header.** Before, it returned the
+header `x` with an empty value. See "Upgrading".
 
 ### Fixed
 
 - **`curl.fromRequest`: a URL with `{}` or `[]` could send other requests than the one given**: curl expands `{a,b}` and `[1-3]`. The command now has `-g` for such a URL (#20).
 - **`curl.fromRequest`: a header with an empty value was not sent**: curl reads `-H 'x-a: '` as "leave this header out". It is now written as `-H 'x-a;'` (#20).
-- **`curl.toRequest` read those two header forms the wrong way round**: `-H 'x-a;'` was ignored, and `-H 'x-a:'` gave an empty header although curl sends none (#20).
+- **`curl.toRequest` read those two header forms the wrong way round**: `-H 'x-a;'` was ignored, and `-H 'x-a:'` gave an empty header although curl sends none (#20). Now `-H 'x-a;'` gives the header with an empty value, and `-H 'x-a:'` gives no header.
+
+### Upgrading
+
+- `curl.toRequest`: a header written as `-H 'x:'` (nothing after the colon, or
+  only spaces) is no longer in `headers`. If you need the header with an empty
+  value, write `-H 'x;'`, as for curl itself.
+- `curl.fromRequest` writes other text than before for a URL with `{}` or `[]`
+  (`-g`) and for a header with an empty value (`-H 'x;'`). Update tests that
+  compare it.
 
 ## 0.2.0 — safer curl commands, HAR fixes (2026-12-30)
 
