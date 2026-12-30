@@ -371,6 +371,15 @@ Run them all with `npm run examples`, or one with `npm run example:01`.
 
 ## Honest limitations
 
+- **`curl.fromRequest()` writes for bash, zsh and ksh.** A value with a tab or
+  another control character is written as `$'...'`, because a terminal would
+  act on the character itself when you paste the command. `dash` (`sh` on
+  Debian and Ubuntu) doesn't know `$'...'` and sends the wrong text. Run such
+  a command with `bash -c`. NUL characters can't be passed to curl at all.
+- **Paste a command made from someone else's request only in a UTF-8 locale.**
+  In the `C` locale, bash 3.2 (macOS) reads letters such as `ü` as editing
+  keys, which can end the quoted text, so what follows can run as a command.
+  Running the command from a file or a program is not affected.
 - **cURL parsing covers the common flag set, not curl's full option
   surface.** `curl.toRequest()` reads method (`-X`, `-I`), header, data
   (`-d`, `--data-ascii`, `--data-raw`, `--data-binary`, `--data-urlencode`,
